@@ -50,8 +50,13 @@ For individual use on your personal computer:
 3. **Launch the application**:
    - Open RStudio
    - Go to `File` -> `Open File...`
-   - Select the `App.R` in the `shiny_fluorcam` directory
+   - Select `server.R` (or `ui.R`) in the extracted folder
    - Click the `Run App` button in the panel at the top left of the RStudio IDE.
+
+   Alternatively, from the R console: `shiny::runApp("path/to/the/extracted/folder")`.
+
+   The app uses the standard multi-file Shiny layout: `global.R` (packages and helper functions,
+   loaded automatically first), `ui.R` (interface) and `server.R` (logic).
 
    The application will open in your default web browser.
 

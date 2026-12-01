@@ -7,9 +7,6 @@
 # - Error handling and user feedback throughout
 # - Separation of data processing, UI generation, and analysis logic
 
-source("global.R",  local = TRUE) # Load the global variables and packages
-source("helpers.R", local = TRUE) # Load the helper functions
-
 server <- function(input, output, session) { 
 
   # ===========================================
@@ -119,7 +116,7 @@ server <- function(input, output, session) {
         tags$code(pattern_full, 
                  style = "font-size: 14px; background-color: #f8f9fa; padding: 15px; display: block;"),
         br(),
-        em(paste0("Format supportés : ", supported_formats)),
+        em(paste0("Supported formats: ", supported_formats)),
         br(),
         em(paste0("Example: ", example_full))
     )
@@ -172,31 +169,6 @@ server <- function(input, output, session) {
     
     # Create example filename
     paste0(paste(var_names, collapse = "_"), ".TXT")
-  })
-
-  output$label_rows_info <- renderUI({
-    fm_l_count <- suppressWarnings(as.integer(input$fm_l_count))
-    fm_d_count <- suppressWarnings(as.integer(input$fm_d_count))
-
-    if (is.na(fm_l_count)) fm_l_count <- 0L
-    if (is.na(fm_d_count)) fm_d_count <- 0L
-
-    if (is.null(result_df$data)) {
-      return(div(
-        style = "margin-top: 8px; margin-bottom: 8px; padding: 8px 10px; background-color: #ffffff; border: 1px solid #d6e4f0; border-radius: 6px;",
-        strong("Rows left to label:"),
-        span(" load a file to compute the remaining rows.")
-      ))
-    }
-
-    total_rows <- nrow(result_df$data)
-    rows_left <- max(0L, total_rows - 2L)
-
-    div(
-      style = "margin-top: 8px; margin-bottom: 8px; padding: 8px 10px; background-color: #ffffff; border: 1px solid #d6e4f0; border-radius: 6px;",
-      strong("Rows left to label:"),
-      span(paste0(" ", rows_left, " row(s) remaining after the two automatic labels (Fo, Fm)."))
-    )
   })
 
   # ===========================================
@@ -560,8 +532,6 @@ server <- function(input, output, session) {
     # INPUT VALIDATION - DYNAMIC BASED ON NUMBER OF VARIABLES
     req(input$pattern)
     req(input$num_vars)
-    req(input$fm_l_count)
-    req(input$fm_d_count)
     
     # Validate all variable name inputs
     var_names <- sapply(1:input$num_vars, function(i) {
@@ -574,11 +544,19 @@ server <- function(input, output, session) {
       return()
     }
 
-    fm_l_count <- suppressWarnings(as.integer(input$fm_l_count))
-    fm_d_count <- suppressWarnings(as.integer(input$fm_d_count))
-    if (is.na(fm_l_count) || fm_l_count < 0 || is.na(fm_d_count) || fm_d_count < 0) {
-      showNotification("Fm_L and Fm_D row counts must be non-negative integers.", type = "error")
-      return()
+    # OPTIONAL ROW RELABELING
+    # STRATEGY: Only pass label counts when the user explicitly says the files are unlabeled
+    # PURPOSE: Files that already carry parameter names are read as they are (counts = NULL)
+    fm_l_count <- NULL
+    fm_d_count <- NULL
+    if (isTRUE(input$relabel_rows)) {
+      fm_l_count <- suppressWarnings(as.integer(input$fm_l_count))
+      fm_d_count <- suppressWarnings(as.integer(input$fm_d_count))
+      if (length(fm_l_count) == 0 || length(fm_d_count) == 0 ||
+          is.na(fm_l_count) || fm_l_count < 0 || is.na(fm_d_count) || fm_d_count < 0) {
+        showNotification("Fm_L and Fm_D row counts must be non-negative integers.", type = "error")
+        return()
+      }
     }
 
     # CHECK IF FILES EXIST IN SESSION

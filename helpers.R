@@ -128,18 +128,11 @@ process_data_files <- function(pattern, var_names, dirpath, fm_l_count = NULL, f
   # STRATEGY: Branch on file extension so TXT and comma-delimited formats share one pipeline
   # PURPOSE: Avoid double-transposing non-TXT formats while preserving the existing TXT path
   process_single_file <- function(file_name) {
-    ext <- tolower(tools::file_ext(file_name))
-
-    if (ext == "txt") {
-      lines <- readLines(file_name, warn = FALSE)
-      lines <- lines[lines != ""]
-
-      if (length(lines) <= 2) {
-        stop("The file does not contain enough lines.")
-      }
-
-      lines <- lines[-c(1, 2)]
-      data <- read.table(text = lines, sep = "\t", header = TRUE, check.names = FALSE)
+    # FORMAT DETECTION BY CONTENT, NOT BY EXTENSION
+    # STRATEGY: Tab-separated PSI exports are sometimes saved as .dat; detect them from their header
+    # PURPOSE: Route every PSI text export through the same parser, whatever its extension
+    if (is_psi_text_export(file_name)) {
+      data <- read_psi_text_export(file_name)
     } else {
       data <- read_fluorcam_all_formats(
         file_name,
@@ -203,7 +196,12 @@ process_data_files <- function(pattern, var_names, dirpath, fm_l_count = NULL, f
   # STEP 1: READ AND NORMALIZE EACH FILE
   # STRATEGY: One file at a time, with a format-aware branch
   # PURPOSE: Keep TXT behavior unchanged while integrating CSV/DAT/XLSX cleanly
-  Liste <- lapply(files, process_single_file)
+  Liste <- lapply(files, function(f) {
+    # Name the offending file in any error so the user knows which one to fix or remove
+    tryCatch(process_single_file(f), error = function(e) {
+      stop("Could not read '", basename(f), "': ", conditionMessage(e), call. = FALSE)
+    })
+  })
   names(Liste) <- tools::file_path_sans_ext(basename(files))
   
   # STEP 6: COMBINE ALL DATA
@@ -226,6 +224,48 @@ process_data_files <- function(pattern, var_names, dirpath, fm_l_count = NULL, f
 # ===========================================
 # PURPOSE: Support alternative file formats while maintaining data structure consistency
 # STRATEGY: Unified interface that detects format and applies appropriate parsing
+
+# PSI TEXT EXPORT DETECTION AND READING
+#========================================================================================================================================
+# STRATEGY: Recognize PSI "Numeric Avg Export" files from their content (header line or tab-separated layout)
+# PURPOSE: Same parser for .TXT files and for PSI exports renamed with another extension (e.g. .dat)
+# INPUT: File path
+# OUTPUT: is_psi_text_export() -> TRUE/FALSE; read_psi_text_export() -> dataframe (parameters in rows)
+
+is_psi_text_export <- function(path) {
+  ext <- tolower(tools::file_ext(path))
+  if (ext == "txt") {
+    return(TRUE)
+  }
+  if (ext %in% c("xls", "xlsx")) {
+    return(FALSE)
+  }
+
+  first_lines <- readLines(path, n = 10, warn = FALSE)
+  first_lines <- first_lines[nzchar(trimws(first_lines))]
+  if (length(first_lines) == 0) {
+    return(FALSE)
+  }
+
+  has_export_header <- grepl("Numeric.*Export", first_lines[1], ignore.case = TRUE)
+  tab_separated <- any(grepl("\t", first_lines)) && !any(grepl(",", first_lines))
+  has_export_header || tab_separated
+}
+
+read_psi_text_export <- function(path) {
+  lines <- readLines(path, warn = FALSE)
+  lines <- lines[lines != ""]
+
+  if (length(lines) <= 2) {
+    stop("The file does not contain enough lines: ", basename(path))
+  }
+
+  # PSI exports start with a title line and a dashed separator line
+  if (grepl("Export", lines[1], ignore.case = TRUE) || grepl("^-{3,}", lines[2])) {
+    lines <- lines[-c(1, 2)]
+  }
+  read.table(text = lines, sep = "\t", header = TRUE, check.names = FALSE)
+}
 
 # BUILD VARIABLE LABELS INTERACTIVELY
 #========================================================================================================================================
@@ -360,9 +400,9 @@ read_fluorcam <- function(path, fm_l_count = NULL, fm_d_count = NULL) {
   # Check if first column looks like variable names (not just numbers)
   first_col_is_numeric <- suppressWarnings(all(!is.na(as.numeric(first_col_values))))
 
-  # If the user supplied block sizes, normalize any simple row-based format to
-  # the FluorCam label scheme (Fo, Fm, Fm_L*, Fm_D*), even if the file already
-  # contains placeholder names like Fm_L or Fm_D.
+  # Relabel rows ONLY when the user explicitly asked for it (block sizes supplied).
+  # Files that already carry labels are read as they are when counts are NULL.
+  # Label scheme: Fo, Fm, Fm_L*, Fm_D*.
   if (!first_col_is_numeric && (!is.null(fm_l_count) || !is.null(fm_d_count))) {
     colnames(df)[1] <- "variable"
     df[[1]] <- build_variable_labels(nrow(df), fm_l_count = fm_l_count, fm_d_count = fm_d_count)
@@ -377,42 +417,20 @@ read_fluorcam <- function(path, fm_l_count = NULL, fm_d_count = NULL) {
     return(df)
   }
   
-  # CASE 2: Time-course format (rows = timepoints, need to transposeand build labels)
+  # CASE 2: Raw kinetic format (first column = time, one column per area)
+  # STRATEGY: Refuse explicitly instead of guessing labels from row positions
+  # PURPOSE: Fo, Fm, Ft and Fm' must be extracted from the timing of the saturating pulses,
+  #          not from the row number; labelling rows by position gives wrong parameters
+  #          (e.g. Fv/Fm close to 0). A dedicated kinetic module is planned.
   if (first_col_is_numeric) {
-    # STRATEGY: Build the same intermediate table as the loading_other_format.R prototype
-    # PURPOSE: Keep the time-course row labels and time axis in the exact shape expected by the TXT pipeline
-
-    if (nrow(df) < 2 || ncol(df) < 2) {
-      stop("The file does not contain enough rows.")
-    }
-
-    data_values <- df[-1, -1, drop = FALSE]
-
-    variable_values <- c("Fo", "Fm")
-    if (!is.null(fm_l_count)) {
-      variable_values <- c(variable_values, paste0("Fm_L", seq_len(as.integer(fm_l_count))))
-    }
-    if (!is.null(fm_d_count)) {
-      variable_values <- c(variable_values, paste0("Fm_D", seq_len(as.integer(fm_d_count))))
-    }
-
-    if (length(variable_values) < nrow(data_values)) {
-      extra_values <- paste0("Row", seq.int(from = length(variable_values) + 1L, length.out = nrow(data_values) - length(variable_values)))
-      variable_values <- c(variable_values, extra_values)
-    }
-
-    variable_values <- variable_values[seq_len(nrow(data_values))]
-
-    df_out <- data.frame(
-      variable = variable_values,
-      data_values,
-      check.names = FALSE,
-      stringsAsFactors = FALSE
+    stop(
+      "'", basename(path), "' looks like a raw fluorescence kinetic (time in the first column). ",
+      "Raw kinetics are not supported yet: parameters such as Fo, Fm and Fv/Fm cannot be ",
+      "derived reliably from row positions. Please use a file with one parameter per row ",
+      "(Fo, Fm, Fm_L1, ...)."
     )
-
-    return(df_out)
   }
-  
+
   # CASE 3: Unknown structure - keep as generic variable column
   colnames(df)[1] <- "variable"
   return(df)
@@ -428,21 +446,11 @@ read_fluorcam <- function(path, fm_l_count = NULL, fm_d_count = NULL) {
 read_fluorcam_all_formats <- function(path, fm_l_count = NULL, fm_d_count = NULL) {
   ext <- tolower(tools::file_ext(path))
   
-  # For standard FluorCam .TXT files, use original parser
-  if (ext %in% c("txt")) {
-    lines <- readLines(path)
-    lines <- lines[lines != ""]
-    
-    if (length(lines) > 2) {
-      lines <- lines[-c(1, 2)]
-    } else {
-      stop("The file does not contain enough lines.")
-    }
-    
-    data <- read.table(text = lines, sep = "\t", header = TRUE)
-    return(data)
+  # PSI text exports (any extension) use the shared tab-separated parser
+  if (is_psi_text_export(path)) {
+    return(read_psi_text_export(path))
   }
-  
+
   # For all other formats, use the new unified reader
   return(read_fluorcam(path, fm_l_count = fm_l_count, fm_d_count = fm_d_count))
 }

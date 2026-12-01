@@ -7,8 +7,6 @@
 # - Provides step-by-step guided analysis process
 # - Supports both bar plot and curve analysis workflows
 
-source("global.R",  local = TRUE) # Load the global variables and packages
-
 ui <- dashboardPage(
   # ===========================================
   # HEADER SECTION
@@ -595,38 +593,41 @@ ui <- dashboardPage(
                         # PURPOSE: Enable controlled label reconstruction for csv/dat/xlsx files with unlabeled variables
                         div(
                           style = "background-color: #eef5fb; padding: 12px; border-radius: 6px; margin-bottom: 12px;",
-                          h5(icon("tags"), "Optional variable labels for simple .csv/.dat/.xlsx files",
+                          h5(icon("tags"), "Optional variable labels for unlabeled .csv/.dat/.xlsx files",
                              style = "margin-top: 0; margin-bottom: 8px;"),
-                          tags$p(
-                            style = "margin-bottom: 10px; color: #4f5b66;",
-                            "Only fill in this section if the file does not already contain variable labels. Enter the number of rows to label after the two automatic lines (the first two rows are labeled automatically as Fo and Fm)."
+                          checkboxInput(
+                            "relabel_rows",
+                            "My .csv/.dat/.xlsx files have no parameter names in the first column",
+                            value = FALSE
                           ),
-                          fluidRow(
-                            column(
-                              6,
-                              numericInput(
-                                "fm_l_count",
-                                "Number of rows to label as Fm_L",
-                                value = 0,
-                                min = 0,
-                                step = 1
-                              )
+                          conditionalPanel(
+                            condition = "input.relabel_rows",
+                            tags$p(
+                              style = "margin-bottom: 10px; color: #4f5b66;",
+                              "The first two rows are labeled automatically as Fo and Fm. Enter how many of the following rows are Fm_L (light) and Fm_D (dark recovery) values. The total must match the number of rows in each file: 2 + Fm_L + Fm_D."
                             ),
-                            column(
-                              6,
-                              numericInput(
-                                "fm_d_count",
-                                "Number of rows to label as Fm_D",
-                                value = 0,
-                                min = 0,
-                                step = 1
+                            fluidRow(
+                              column(
+                                6,
+                                numericInput(
+                                  "fm_l_count",
+                                  "Number of rows to label as Fm_L",
+                                  value = 0,
+                                  min = 0,
+                                  step = 1
+                                )
+                              ),
+                              column(
+                                6,
+                                numericInput(
+                                  "fm_d_count",
+                                  "Number of rows to label as Fm_D",
+                                  value = 0,
+                                  min = 0,
+                                  step = 1
+                                )
                               )
                             )
-                          ),
-                          uiOutput("label_rows_info"),
-                          tags$small(
-                            style = "color: #5f6c7b;",
-                            "Counts apply to the remaining rows after the first two automatic labels (Fo and Fm)."
                           )
                         ),
 

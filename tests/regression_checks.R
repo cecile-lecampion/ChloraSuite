@@ -271,4 +271,62 @@ if (requireNamespace("ARTool", quietly = TRUE)) {
   )
 }
 
+
+# ---------------------------------------------------------------------------
+# File-format regressions (main after v2.0.0)
+# ---------------------------------------------------------------------------
+copy_as <- function(src, dest_dir, dest_name) {
+  ok <- file.copy(file.path(repo_root, src), file.path(dest_dir, dest_name))
+  stopifnot(ok)
+}
+
+# Regression A: a labeled .csv must load when no relabeling is requested
+# (the UI used to send fm_l_count = 0 / fm_d_count = 0 and the load failed).
+csv_dir <- tempfile("csv_labeled_")
+dir.create(csv_dir)
+copy_as("sample_data/test_data_simple.csv", csv_dir, "PlantA_Ctrl_R1.csv")
+csv_df <- process_data_files("csv$", c("Plant", "Treatment", "Rep"), csv_dir)
+stopifnot(
+  nrow(csv_df) == 4,
+  all(c("Fo", "Fm", "Fm_L", "Fm_D", "Fv_Fm") %in% names(csv_df)),
+  all(abs(csv_df$Fv_Fm - (csv_df$Fm - csv_df$Fo) / csv_df$Fm) < 1e-12)
+)
+
+# Regression B: explicit relabeling still works on an unlabeled file.
+unlabeled_dir <- tempfile("csv_unlabeled_")
+dir.create(unlabeled_dir)
+writeLines(
+  c(",S1,S2,", ",400,410,", ",2500,2520,", ",1200,1250,", ",800,820,"),
+  file.path(unlabeled_dir, "PlantA_Ctrl_R1.csv")
+)
+relabeled_df <- process_data_files("csv$", c("Plant", "Treatment", "Rep"), unlabeled_dir,
+                                   fm_l_count = 1L, fm_d_count = 1L)
+stopifnot(all(c("Fo", "Fm", "Fm_L1", "Fm_D1") %in% names(relabeled_df)))
+
+# Regression C: PSI tab-separated exports saved with a .dat extension are read
+# with the PSI parser (demo set fluorcam_oneway_demo_dat used to fail).
+dat_df <- process_data_files(
+  "dat$", c("Batch", "Treatment", "Rep"),
+  file.path(repo_root, "sample_data", "fluorcam_oneway_demo_dat")
+)
+stopifnot(
+  nrow(dat_df) > 0,
+  all(c("Fo", "Fm", "Fv", "Fv_Fm") %in% names(dat_df)),
+  all(dat_df$Fv_Fm > 0.5 & dat_df$Fv_Fm < 0.95)
+)
+
+# Regression D: raw kinetics (time in first column) are refused with a clear
+# message instead of being labeled by row position (gave Fv/Fm ~ 0.01-0.27).
+kinetic_error <- tryCatch(
+  {
+    process_data_files(
+      "dat$", c("Batch", "Treatment", "Rep"),
+      file.path(repo_root, "sample_data", "fluorcam_oneway_demo_curve_dat")
+    )
+    NULL
+  },
+  error = function(e) conditionMessage(e)
+)
+stopifnot(!is.null(kinetic_error), grepl("raw fluorescence kinetic", kinetic_error), grepl("Could not read", kinetic_error))
+
 cat("All regression checks passed.\n")

@@ -70,8 +70,9 @@ required_packages <- c(
   # ===========================================
   # UTILITY (1 package)
   # ===========================================
-  "htmltools",                 # HTML utilities - USED: ui.R (tags$head, tags$style, etc.)
-  "openxlsx"                  # Excel file handling - USED: server.R (export functionality)
+  "htmltools",                # HTML utilities - USED: ui.R (tags$head, tags$style, etc.)
+  "openxlsx",                 # Excel file writing - USED: server.R (export functionality)
+  "readxl"                    # Excel file reading - USED: helpers.R (read_fluorcam, .xlsx/.xls input)
 )
 
 
@@ -161,30 +162,11 @@ gc()  # Garbage collection after package loading
 cat("ChloraSuite ready!\n")
 cat("Total packages loaded:", length(required_packages), "\n")
 cat("================================================\n\n")
-# INCREASE FILE UPLOAD LIMIT (for large datasets)
-options(shiny.maxRequestSize = 100*1024^2)  # 100MB limit
-
-# SET CONSISTENT LOCALE
-tryCatch({
-  Sys.setlocale("LC_NUMERIC", "C")  # Consistent number formatting
-}, error = function(e) {
-  warning("Could not set LC_NUMERIC locale")
-})
-
-# MEMORY OPTIMIZATION
-gc()  # Garbage collection after package loading
-
-cat("ChloraSuite ready!\n")
-cat("Total packages loaded:", length(required_packages), "\n")
-cat("================================================\n\n")
 
 # ===========================================
 # DEPLOYMENT CONFIGURATION
 # ===========================================
 # STRATEGY: Optimize for server deployment
-
-# INCREASE FILE UPLOAD LIMITS
-options(shiny.maxRequestSize = 100*1024^2)  # 100MB total upload limit
 
 # SESSION TIMEOUT SETTINGS
 options(shiny.sanitize.errors = TRUE)       # Sanitize error messages for security
@@ -195,3 +177,11 @@ options(shiny.usecairo = FALSE)             # Disable Cairo for better compatibi
 
 # CONCURRENT USER LIMITS (optional)
 # options(shiny.maxworkers = 10)            # Limit concurrent sessions
+
+# ===========================================
+# HELPER FUNCTIONS
+# ===========================================
+# STRATEGY: Load data processing and statistics helpers once, here
+# PURPOSE: global.R is sourced automatically by Shiny before ui.R and server.R,
+#          so everything defined here is visible to both without extra source() calls
+source("helpers.R", local = FALSE)
